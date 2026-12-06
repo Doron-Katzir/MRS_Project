@@ -7,6 +7,7 @@ function measurement = extractMeasurement(dataset, idx, options)
         options.referencePPM (1,1) double = NaN
         options.maxRatio (1,1) double = 0.7
         options.includeWater (1,1) logical = false
+        options.createSignals (1,1) logical = false
     end
 
 % Validate measurement index
@@ -121,6 +122,47 @@ if options.isMegaPRESS
     end
 
 end
+
+% Optional MRSSignal object construction
+if options.createSignals
+
+    assert(isfinite(options.referencePPM), ...
+        'A ppm reference must be provided.');
+
+    signals = cell(1, measurement.numEchoes);
+
+    for k = 1:measurement.numEchoes
+
+        signals{k} = MRSSignal( ...
+            measurement.echoes(:,k), ...
+            measurement.B0, ...
+            measurement.SW, ...
+            "time", ...
+            options.referencePPM, ...
+            TE = measurement.TE, ...
+            nucleus = measurement.nucleus, ...
+            transmitterFrequencyHz = ...
+            measurement.transmitterFrequencyHz, ...
+            metadata = measurement.metadata);
+
+    end
+
+    measurement.signals = [signals{:}];
+
+    % Assign MEGA-PRESS signal objects
+    if options.isMegaPRESS && ...
+            measurement.echoInfo.isIdentified
+
+        measurement.ON = ...
+            measurement.signals(measurement.echoInfo.idxON);
+
+        measurement.OFF = ...
+            measurement.signals(measurement.echoInfo.idxOFF);
+
+    end
+
+end
+
 end
 
 function result = identifyMegaPRESSEchoes( ...
@@ -177,5 +219,7 @@ if result.ratio <= maxRatio && P1 ~= P2
     result.isIdentified = true;
 
 end
+
+
 
 end
