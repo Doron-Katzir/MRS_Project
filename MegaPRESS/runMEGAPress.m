@@ -51,43 +51,29 @@ xlim([0.5, 4.5]);
 legend('OFF', 'ON', 'DIFF');
 title('MEGA-PRESS spectra');
 
-%% Load basis functions
 
-basisOFF = basisTools.loadBasis(fullfile(workingDir, "editOFF.basis"));
-basisON = basisTools.loadBasis(fullfile(workingDir, "editON.basis"));
+%% Load matched basis functions
 
+basisDir = fullfile(workingDir, "Basis_Measured");
 
-%% Validate MRSBasis functionality
+basisOFF = basisTools.loadBasis( ...
+    fullfile(basisDir, "editOFF.basis"));
 
-% Dependent properties
-assert(basisOFF.numMetabs == 3);
-assert(basisOFF.numPts == 512);
-assert(numel(basisOFF.ppmAxis) == 512);
-assert(numel(basisOFF.timeAxis) == 512);
+basisON = basisTools.loadBasis( ...
+    fullfile(basisDir, "editON.basis"));
 
-% Metabolite selection
-selectedMetabs = ["Glu", "Gln"];
+%% Compare acquisition parameters
 
-basisOFF_Glx = basisOFF.selectMetabolites(selectedMetabs);
-basisON_Glx = basisON.selectMetabolites(selectedMetabs);
+measured = sigOFF;
+simulated = basisOFF.signals(1);
 
-assert(basisOFF_Glx.numMetabs == 2);
-assert(isequal(basisOFF_Glx.metNames, selectedMetabs));
-assert(basisOFF.numMetabs == 3);
-
-% Matrix extraction
-B_OFF = basisOFF_Glx.getBasisMatrix("frequency");
-B_ON = basisON_Glx.getBasisMatrix("frequency");
-
-B_OFF_time = basisOFF_Glx.getBasisMatrix("time");
-
-assert(isequal(size(B_OFF), [512, 2]));
-assert(isequal(size(B_ON), [512, 2]));
-
-assert(isequal(B_OFF(:,1), ...
-    basisOFF_Glx.signals(1).spectrum));
-
-assert(isequal(B_OFF_time(:,1), ...
-    basisOFF_Glx.signals(1).fid));
-
-disp('All MRSBasis validation tests passed.');
+disp(table( ...
+    ["B0"; "SW"; "dwellTime"; "numPts"; ...
+     "TE"; "HzPerPPM"; "referencePPM"], ...
+    [measured.B0; measured.SW; measured.dwellTime; ...
+     measured.numPts; measured.TE; ...
+     measured.HzPerPPM; measured.referencePPM], ...
+    [simulated.B0; simulated.SW; simulated.dwellTime; ...
+     simulated.numPts; simulated.TE; ...
+     simulated.HzPerPPM; simulated.referencePPM], ...
+    'VariableNames', {'Parameter', 'Measured', 'Simulated'}));

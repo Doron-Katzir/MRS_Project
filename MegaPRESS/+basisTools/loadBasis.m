@@ -54,8 +54,13 @@ for k = 1:numMetabs
     fid = ifft(ifftshift(basis.spectra(:,k)));
 
     % Validate zero-padding
-    tailRatio = norm(fid(info.vectorsize+1:end)) ...
-        / norm(fid);
+    fidNorm = norm(fid);
+    
+    if fidNorm == 0
+        tailRatio = 0;
+    else
+        tailRatio = norm(fid(info.vectorsize+1:end)) / fidNorm;
+    end
 
     assert(tailRatio < 1e-5, ...
         'Unexpected signal in zero-padded region.');
