@@ -4,7 +4,7 @@ clc;
 
 %% Configuration
 
-filePath = "C:\Users\doronkatzir1\Desktop\Thesis_Lab\MRS_Project\" + ...
+filePath = "C:\Users\User\Documents\Thesis_Lab\MRS_Project\" + ...
     "MegaPRESS\Data\MPDataExport.mat";
 
 referencePPM = 4.7;
