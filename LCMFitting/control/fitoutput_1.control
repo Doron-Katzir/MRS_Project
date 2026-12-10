@@ -1,0 +1,14 @@
+$LCMODL
+TITLE = 'No Title Provided. MATLAB Libraries version = 1.7.1  Date=09_12_2026'
+FILBAS = 'C:\Users\User\Documents\Thesis_Lab\MRS_Project\MegaPRESS\Basis_Measured\editOFF.basis'
+FILRAW = ''
+FILPS = 'output.ps'
+deltat = 2.500e-04
+doecc = F
+dows = F
+echot = 68
+hzpppm = 123.2599
+nunfil = 4111
+ATTMET = 1
+NEACH = 1000
+$END

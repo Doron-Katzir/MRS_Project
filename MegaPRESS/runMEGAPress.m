@@ -9,7 +9,12 @@ workingDir = "C:\Users\User\Documents\Thesis_Lab\MRS_Project\" + ...
 
 filePath = fullfile(workingDir, "Data\MPDataExport.mat");
 
+basisDir = fullfile(workingDir, "Basis_Measured");
+
 referencePPM = 4.7;
+ppmRange = [1.5, 4.2];
+noiseRange = [8, 10];
+
 
 %% Load dataset
 
@@ -37,24 +42,28 @@ assert(isequal(sigOFF.fid, measurement.fidOFF));
 
 disp('Signal construction passed.');
 
+
 %% Plot
 
 figure;
-
-sigOFF.plot();
 hold on;
-sigON.plot();
-sigDIFF.plot();
+
+hOFF  = sigOFF.plot();
+hON   = sigON.plot();
+hDIFF = sigDIFF.plot();
 
 xlim([0.5, 4.5]);
 
-legend('OFF', 'ON', 'DIFF');
+legend([hOFF, hON, hDIFF], ...
+    {'OFF', 'ON', 'DIFF'}, ...
+    'Location', 'best', ...
+    'Visible', 'on');
+
 title('MEGA-PRESS spectra');
 
+hold off;
 
 %% Load matched basis functions
-
-basisDir = fullfile(workingDir, "Basis_Measured");
 
 basisOFF = basisTools.loadBasis( ...
     fullfile(basisDir, "editOFF.basis"));
@@ -77,3 +86,326 @@ disp(table( ...
      simulated.numPts; simulated.TE; ...
      simulated.HzPerPPM; simulated.referencePPM], ...
     'VariableNames', {'Parameter', 'Measured', 'Simulated'}));
+
+%% Nonlinear spectral fitting
+
+resultOFF = fittingTools.fitSpectrum( ...
+    sigOFF, basisOFF, ppmRange);
+
+fprintf('Final residual: %.3f%%\n', ...
+    100 * resultOFF.relativeError);
+
+%% Inspect fitted parameters
+
+M = basisOFF.numMetabs;
+
+theta = resultOFF.theta;
+
+gamma = theta(1:M);
+delta = theta(M+1:2*M);
+g = theta(2*M+1);
+phi = theta(2*M+2);
+
+parameterTableOFF = table( ...
+    resultOFF.metaboliteNames(:), ...
+    resultOFF.concentrations(:), ...
+    gamma(:), ...
+    delta(:), ...
+    delta(:)/sigOFF.HzPerPPM, ...
+    'VariableNames', ...
+    {'Metabolite', 'Coefficient', 'ExtraFWHM_Hz', ...
+    'Shift_Hz', 'Shift_ppm'});
+
+disp(parameterTableOFF);
+
+fprintf('Global Gaussian FWHM: %.4f Hz\n', g);
+fprintf('Global phase: %.4f degrees\n', rad2deg(phi));
+
+
+%% Noise benchmark - OFF
+
+% Estimate noise using MRSSignal method
+[noiseVar, noiseSD] = ...
+    sigOFF.estimateNoise("frequency", noiseRange);
+
+% Number of fitted spectral points
+K = numel(resultOFF.measured);
+
+% Expected and actual residual norms
+expectedNoiseNorm = sqrt(K * noiseVar);
+actualResidualNorm = norm(resultOFF.residual);
+
+% Relative noise benchmark
+noiseBenchmark = expectedNoiseNorm / ...
+    norm(resultOFF.measured);
+
+noiseRatio = actualResidualNorm / expectedNoiseNorm;
+
+fprintf('Estimated noise benchmark: %.3f%%\n', ...
+    100 * noiseBenchmark);
+
+fprintf('Actual residual: %.3f%%\n', ...
+    100 * resultOFF.relativeError);
+
+fprintf('Residual / Noise ratio: %.3f\n', ...
+    noiseRatio);
+
+%% Nonlinear spectral fitting - ON
+
+resultON = fittingTools.fitSpectrum(sigON, basisON, ppmRange);
+
+fprintf('Final ON residual: %.3f%%\n', ...
+    100 * resultON.relativeError);
+
+interactiveMRSFit( ...
+    basisON.getBasisMatrix("time"), ...
+    sigON.timeAxis, ...
+    resultON.mask, ...
+    resultON.ppm, ...
+    resultON.measured, ...
+    resultON.metaboliteNames, ...
+    resultON.theta, ...
+    resultON.concentrations, ...
+    resultON.beta);
+
+%% Inspect fitted parameters
+
+M = basisON.numMetabs;
+
+theta = resultON.theta;
+
+gamma = theta(1:M);
+delta = theta(M+1:2*M);
+g = theta(2*M+1);
+phi = theta(2*M+2);
+
+parameterTableON = table( ...
+    resultON.metaboliteNames(:), ...
+    resultON.concentrations(:), ...
+    gamma(:), ...
+    delta(:), ...
+    delta(:)/sigON.HzPerPPM, ...
+    'VariableNames', ...
+    {'Metabolite', 'Coefficient', 'ExtraFWHM_Hz', ...
+    'Shift_Hz', 'Shift_ppm'});
+
+disp(parameterTableON);
+
+fprintf('Global Gaussian FWHM: %.4f Hz\n', g);
+fprintf('Global phase: %.4f degrees\n', rad2deg(phi));
+
+
+%% Full nonlinear joint fitting
+
+resultJoint = fittingTools.fitJointSpectrum( ...
+    sigOFF, basisOFF, sigON, basisON, ...
+    resultOFF, resultON);
+
+fprintf('\nFinal joint residual: %.3f%%\n', ...
+    100 * resultJoint.relativeError);
+
+fprintf('OFF residual within joint fit: %.3f%%\n', ...
+    100 * resultJoint.OFF.relativeError);
+
+fprintf('ON residual within joint fit: %.3f%%\n', ...
+    100 * resultJoint.ON.relativeError);
+
+disp(table( ...
+    resultOFF.metaboliteNames(:), ...
+    resultOFF.concentrations(:), ...
+    resultON.concentrations(:), ...
+    resultJoint.concentrations(:), ...
+    'VariableNames', ...
+    {'Metabolite', 'OFF', 'ON', 'Joint'}));
+
+independentResidual = ...
+    norm([resultOFF.residual; resultON.residual]) / ...
+    norm([resultOFF.measured; resultON.measured]);
+
+fprintf('Combined independent residual: %.3f%%\n', ...
+    100 * independentResidual);
+
+fprintf('Joint residual: %.3f%%\n', ...
+    100 * resultJoint.relativeError);
+
+%% Visualize joint fit - OFF
+
+ROFF = resultJoint.OFF;
+
+interactiveMRSFit( ...
+    basisOFF.getBasisMatrix("time"), ...
+    sigOFF.timeAxis, ...
+    ROFF.mask, ...
+    ROFF.ppm, ...
+    ROFF.measured, ...
+    ROFF.metaboliteNames, ...
+    ROFF.theta, ...
+    ROFF.concentrations, ...
+    ROFF.beta);
+
+%% Visualize joint fit - ON
+
+RON = resultJoint.ON;
+
+interactiveMRSFit( ...
+    basisON.getBasisMatrix("time"), ...
+    sigON.timeAxis, ...
+    RON.mask, ...
+    RON.ppm, ...
+    RON.measured, ...
+    RON.metaboliteNames, ...
+    RON.theta, ...
+    RON.concentrations, ...
+    RON.beta);
+
+%% CRLB - Extract fitted Jacobians
+
+[~, ~, ~, ~, ~, BfitJoint] = ...
+    fittingTools.profiledResidualJoint( ...
+    resultJoint.theta, ...
+    basisOFF.getBasisMatrix("time"), ...
+    basisON.getBasisMatrix("time"), ...
+    sigOFF.timeAxis, ...
+    resultJoint.mask, ...
+    resultOFF.measured, ...
+    resultON.measured, ...
+    resultJoint.concentrations, ...
+    resultJoint.beta);
+
+K = numel(resultOFF.measured);
+
+J_OFF = BfitJoint(1:K, :);
+J_ON = BfitJoint(K+1:end, :);
+
+J_JOINT = [J_OFF; J_ON];
+
+fprintf('OFF Jacobian: %d x %d\n', size(J_OFF));
+fprintf('ON Jacobian: %d x %d\n', size(J_ON));
+fprintf('Joint Jacobian: %d x %d\n', size(J_JOINT));
+
+%% CRLB - Noise estimation
+
+[noiseVarOFF, ~] = ...
+    sigOFF.estimateNoise("frequency", noiseRange);
+
+[noiseVarON, ~] = ...
+    sigON.estimateNoise("frequency", noiseRange);
+
+fprintf('OFF noise variance: %.6e\n', noiseVarOFF);
+fprintf('ON noise variance: %.6e\n', noiseVarON);
+fprintf('ON/OFF variance ratio: %.4f\n', ...
+    noiseVarON / noiseVarOFF);
+
+%% Conditional CRLB - Fisher information
+
+metaboliteNames = resultJoint.metaboliteNames(:);
+
+% Identify nonzero basis columns in ON
+activeON = any(abs(J_ON) > 0, 1);
+
+disp("Inactive ON metabolites:");
+disp(metaboliteNames(~activeON));
+
+% Fisher information matrices
+F_OFF = statisticalTools.fisherInformation( ...
+    J_OFF, noiseVarOFF);
+
+F_ON = statisticalTools.fisherInformation( ...
+    J_ON, noiseVarON);
+
+F_JOINT = F_OFF + F_ON;
+
+% Equal acquisition time comparison
+F_JOINT_equal = F_JOINT / 2;
+
+% CRLB covariance matrices
+C_OFF = statisticalTools.crlb(F_OFF);
+
+C_JOINT = statisticalTools.crlb(F_JOINT);
+
+C_JOINT_equal = statisticalTools.crlb(F_JOINT_equal);
+
+% ON: invert only the identifiable subset
+C_ON = nan(size(F_ON));
+
+C_ON(activeON, activeON) = ...
+    statisticalTools.crlb(F_ON(activeON, activeON));
+
+%% Conditional CRLB - Results
+
+idxGlu = find(metaboliteNames == "Glu");
+idxGln = find(metaboliteNames == "Gln");
+
+idx = [idxGlu, idxGln];
+w = [1; 1];
+
+covMatrices = {C_OFF, C_ON, C_JOINT, C_JOINT_equal};
+
+SD = zeros(3, numel(covMatrices));
+
+for k = 1:numel(covMatrices)
+
+    C = covMatrices{k};
+
+    SD(1,k) = sqrt(C(idxGlu, idxGlu));
+    SD(2,k) = sqrt(C(idxGln, idxGln));
+    SD(3,k) = sqrt(w' * C(idx,idx) * w);
+
+end
+
+disp(array2table(SD, ...
+    'RowNames', {'Glu', 'Gln', 'Glx'}, ...
+    'VariableNames', ...
+    {'OFF', 'ON', 'JOINT', 'JOINT_equal'}));
+
+% Relative estimation uncertainty compared to OFF
+SD_ratio = SD ./ SD(:,1);
+
+disp("CRLB SD ratios relative to OFF:");
+
+disp(array2table(SD_ratio, ...
+    'RowNames', {'Glu', 'Gln', 'Glx'}, ...
+    'VariableNames', ...
+    {'OFF', 'ON', 'JOINT', 'JOINT_equal'}));
+
+
+%% Plot Joint post-fit basis
+
+resultsEval = resultJoint;
+
+names = ["Glu", "Gln"];
+idx = ismember(resultsEval.metaboliteNames, names);
+
+figure;
+plot(resultsEval.OFF.ppm, abs(J_OFF(:,idx)));
+set(gca, 'XDir', 'reverse');
+legend(resultsEval.metaboliteNames(idx));
+
+%% Plot seperate post-fit basis
+[~,~,~,~,~,BpostOFF] = fittingTools.profiledResidual( ...
+    resultOFF.theta, basisOFF.getBasisMatrix("time"), ...
+    sigOFF.timeAxis, resultOFF.mask, resultOFF.measured, ...
+    resultOFF.concentrations, resultOFF.beta);
+
+[~,~,~,~,~,BpostON] = fittingTools.profiledResidual( ...
+    resultON.theta, basisON.getBasisMatrix("time"), ...
+    sigON.timeAxis, resultON.mask, resultON.measured, ...
+    resultON.concentrations, resultON.beta);
+
+names = ["Glu", "Gln"];
+idx = ismember(resultOFF.metaboliteNames, names);
+
+figure;
+tiledlayout(2,1);
+
+nexttile;
+plot(resultOFF.ppm, abs(BpostOFF(:,idx)));
+set(gca, 'XDir', 'reverse');
+legend(resultOFF.metaboliteNames(idx));
+title('Independent post-fit OFF');
+
+nexttile;
+plot(resultON.ppm, abs(BpostON(:,idx)));
+set(gca, 'XDir', 'reverse');
+legend(resultON.metaboliteNames(idx));
+title('Independent post-fit ON');

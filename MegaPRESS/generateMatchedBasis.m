@@ -35,10 +35,24 @@ seqOFF = Sequence.GetIdealSequence("MEGAPRESSOFF", "TE", TE);
 
 TTDIFF = TTON - TTOFF;
 
-%% Plotting the resulting spectra.
-TTON.Plot  ("FWHM", FWHMHz, "B0", B0);
-TTOFF.Plot ("FWHM", FWHMHz, "B0", B0);
+%% Plotting the resulting spectra
+
+N = numel(metabolites);
+
+colors = hsv(N);
+colors = rgb2hsv(colors);
+colors(:,2) = 0.65;  % Saturation
+colors(:,3) = 1.00;  % Brightness
+colors = hsv2rgb(colors);
+
+TTON.Plot("FWHM", FWHMHz, "B0", B0);
+colororder(gca, colors);
+
+TTOFF.Plot("FWHM", FWHMHz, "B0", B0);
+colororder(gca, colors);
+
 TTDIFF.Plot("FWHM", FWHMHz, "B0", B0);
+colororder(gca, colors);
 
 %% Create and export basis functions
 
