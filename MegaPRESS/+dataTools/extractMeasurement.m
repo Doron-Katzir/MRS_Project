@@ -8,6 +8,7 @@ function measurement = extractMeasurement(dataset, idx, options)
         options.maxRatio (1,1) double = 0.7
         options.includeWater (1,1) logical = false
         options.createSignals (1,1) logical = false
+        options.setIndices double = []
     end
 
 % Validate measurement index
@@ -23,13 +24,47 @@ assert(size(img.data, 1) == 1 && ...
        size(img.data, 2) == 1 && ...
        size(img.data, 3) == 1 && ...
        size(img.data, 4) == img.numSpecPts && ...
-       ndims(img.data) <= 5, ...
+       ndims(img.data) <= 6, ...
        'Unexpected measurement dimensions.');
 
-% Extract all echoes
+% Determine number of echoes and acquisition sets
 measurement.numEchoes = size(img.data, 5);
+measurement.numSets = size(img.data, 6);
 
-measurement.echoes = reshape(img.data, ...
+% Verify the sixth dimension represents acquisition sets
+if measurement.numSets > 1
+    assert(numel(img.dimName) >= 6 && ...
+        img.dimName(6) == "Sets", ...
+        'Unexpected sixth dimension.');
+end
+
+% Select acquisition sets
+if isempty(options.setIndices)
+
+    setIndices = 1:measurement.numSets;
+
+else
+
+    setIndices = options.setIndices;
+
+    validateattributes(setIndices, {'numeric'}, ...
+        {'vector', 'integer', '>=', 1, ...
+        '<=', measurement.numSets});
+
+    assert(numel(unique(setIndices)) == numel(setIndices), ...
+        'Duplicate set indices.');
+
+end
+
+% Store acquisition selection
+measurement.setIndices = setIndices;
+measurement.numSelectedSets = numel(setIndices);
+
+% Average selected acquisition sets
+averagedData = mean(img.data(:,:,:,:,:,setIndices), 6);
+
+% Extract all echoes
+measurement.echoes = reshape(averagedData, ...
     img.numSpecPts, measurement.numEchoes);
 
 % Extract acquisition parameters

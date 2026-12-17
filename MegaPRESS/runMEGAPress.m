@@ -7,7 +7,7 @@ clc;
 workingDir = "C:\Users\User\Documents\Thesis_Lab\MRS_Project\" + ...
     "MegaPRESS";
 
-filePath = fullfile(workingDir, "Data\MPDataExport.mat");
+filePath = fullfile(workingDir, "Data\MPDataExportCoils.mat");
 
 basisDir = fullfile(workingDir, "Basis_Measured");
 
@@ -20,13 +20,38 @@ noiseRange = [8, 10];
 
 dataset = dataTools.loadDataset(filePath);
 
-%% Extract measurement
+%% Full measurement
 
-measurement = dataTools.extractMeasurement(dataset, 1, ...
+measurementFull = dataTools.extractMeasurement(dataset, 1, ...
     isMegaPRESS = true, ...
     referencePPM = referencePPM, ...
-    includeWater = true, ...
     createSignals = true);
+
+%% First half
+
+measurementFirst = dataTools.extractMeasurement(dataset, 1, ...
+    isMegaPRESS = true, ...
+    referencePPM = referencePPM, ...
+    createSignals = true, ...
+    setIndices = 1:48);
+
+%% Second half
+
+measurementSecond = dataTools.extractMeasurement(dataset, 1, ...
+    isMegaPRESS = true, ...
+    referencePPM = referencePPM, ...
+    createSignals = true, ...
+    setIndices = 49:96);
+
+%% Validation
+
+disp(measurementFull.numSets);
+disp(measurementFull.numSelectedSets);
+disp(measurementFirst.numSelectedSets);
+disp(measurementSecond.numSelectedSets);
+
+disp(size(measurementFirst.ON.fid));
+disp(size(measurementSecond.OFF.fid));
 
 %% Access signals
 
@@ -377,11 +402,22 @@ names = ["Glu", "Gln"];
 idx = ismember(resultsEval.metaboliteNames, names);
 
 figure;
+tiledlayout(2,1);
+
+nexttile;
 plot(resultsEval.OFF.ppm, abs(J_OFF(:,idx)));
 set(gca, 'XDir', 'reverse');
 legend(resultsEval.metaboliteNames(idx));
+title('Joint post-fit OFF');
+
+nexttile;
+plot(resultsEval.ON.ppm, abs(J_ON(:,idx)));
+set(gca, 'XDir', 'reverse')
+legend(resultsEval.metaboliteNames(idx));
+title('Joint post-fit ON');
 
 %% Plot seperate post-fit basis
+
 [~,~,~,~,~,BpostOFF] = fittingTools.profiledResidual( ...
     resultOFF.theta, basisOFF.getBasisMatrix("time"), ...
     sigOFF.timeAxis, resultOFF.mask, resultOFF.measured, ...
