@@ -11,6 +11,14 @@ filePath = fullfile(workingDir, "Data\MPDataExportCoils.mat");
 
 basisDir = fullfile(workingDir, "Basis_Measured");
 
+measurementIdx = 1;
+
+% Acquisition selection:
+% []    = all sets
+% 1:48  = first half
+% 49:96 = second half
+setIndices = [];
+
 referencePPM = 4.7;
 ppmRange = [1.5, 4.2];
 noiseRange = [8, 10];
@@ -20,38 +28,19 @@ noiseRange = [8, 10];
 
 dataset = dataTools.loadDataset(filePath);
 
-%% Full measurement
+%% Extract measurement
 
-measurementFull = dataTools.extractMeasurement(dataset, 1, ...
-    isMegaPRESS = true, ...
-    referencePPM = referencePPM, ...
-    createSignals = true);
-
-%% First half
-
-measurementFirst = dataTools.extractMeasurement(dataset, 1, ...
+measurement = dataTools.extractMeasurement( ...
+    dataset, measurementIdx, ...
     isMegaPRESS = true, ...
     referencePPM = referencePPM, ...
     createSignals = true, ...
-    setIndices = 1:48);
+    setIndices = setIndices);
 
-%% Second half
-
-measurementSecond = dataTools.extractMeasurement(dataset, 1, ...
-    isMegaPRESS = true, ...
-    referencePPM = referencePPM, ...
-    createSignals = true, ...
-    setIndices = 49:96);
-
-%% Validation
-
-disp(measurementFull.numSets);
-disp(measurementFull.numSelectedSets);
-disp(measurementFirst.numSelectedSets);
-disp(measurementSecond.numSelectedSets);
-
-disp(size(measurementFirst.ON.fid));
-disp(size(measurementSecond.OFF.fid));
+fprintf('Measurement %d: using %d out of %d sets.\n', ...
+    measurementIdx, ...
+    measurement.numSelectedSets, ...
+    measurement.numSets);
 
 %% Access signals
 
