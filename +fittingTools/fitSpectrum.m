@@ -1,4 +1,13 @@
-function result = fitSpectrum(signal, basis, ppmRange)
+function result = fitSpectrum(signal, basis, ppmRange, options)
+
+arguments
+    signal
+    basis
+    ppmRange
+    options.initialShiftHz (1,1) double {mustBeFinite} = 1.946
+    options.initialPhase (1,1) double {mustBeFinite} = deg2rad(104)
+    options.shiftToleranceHz (1,1) double {mustBePositive} = 3
+end
 
 %% Prepare fitting inputs
 
@@ -38,8 +47,8 @@ alternateHistory = struct([]);
     gammaLower = 0 * ones(M, 1);
     gammaScale = abs(gammaUpper - gammaLower);
 
-    shiftInitial = 1.946;
-    shiftTolerance = 3;
+    shiftInitial = options.initialShiftHz;
+    shiftTolerance = options.shiftToleranceHz;
     
     delta0 = shiftInitial * ones(M, 1);
     
@@ -52,7 +61,8 @@ alternateHistory = struct([]);
     globalBroadLower = 0;
     globalBroadScale = abs(globalBroadUpper - globalBroadLower);
 
-    phi0 = deg2rad(104);
+    phi0 = atan2(sin(options.initialPhase), ...
+                 cos(options.initialPhase));
     phiUpper = pi;
     phiLower = -pi;
     phiScale = abs(phiUpper - phiLower);
@@ -174,6 +184,8 @@ alternateHistory = struct([]);
     result.concentrations = cHat;
     result.beta = betaHat;
     result.baseline = baselineHat;
+    result.lowerBounds = lb;
+    result.upperBounds = ub;
 
     result.measured = sFit;
     result.fitted = sHat;
