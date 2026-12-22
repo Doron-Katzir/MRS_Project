@@ -13,7 +13,36 @@ basisDir = fullfile(workingDir, "Basis_Measured");
 referencePPM = 4.7;
 ppmRange = [1.5, 4.2];
 
-outputFile = fullfile(workingDir, "SplitHalfResults.mat");
+%% Parallel experiment configuration
+
+numWorkers = 2;
+
+outputFile = fullfile(workingDir, ...
+    "SplitHalfResults_Parallel_Test.mat");
+
+checkpointDir = fullfile(workingDir, ...
+    "SplitHalfCheckpoints_Parallel_Test");
+
+if ~isfolder(checkpointDir)
+    mkdir(checkpointDir);
+end
+
+%% Reference peaks for automatic initialization
+
+peakNamesOFF = ["NAA"; "PCr"; "GPC"];
+
+peakRangesOFF = [
+    1.85, 2.15
+    2.90, 3.12
+    3.12, 3.35
+    ];
+
+peakNamesON = ["PCr"; "GPC"];
+
+peakRangesON = [
+    2.90, 3.12
+    3.12, 3.35
+    ];
 
 %% Load dataset and basis functions
 
@@ -27,29 +56,28 @@ basisON = basisTools.loadBasis( ...
 
 %% Select measurements
 
-measurementIndices = 1:dataset.numMeasurements;
+measurementIndices = [33, 42];
 numMeasurements = numel(measurementIndices);
 
+%% Check existing checkpoints
 
-%% Preallocate results
+checkpointFiles = fullfile(checkpointDir, ...
+    compose("Measurement_%03d.mat", measurementIndices));
 
-% Dimensions: metabolite x half x measurement
-% Metabolites: [Glu, Gln, Glx]
+pending = find(~isfile(checkpointFiles));
 
-concOFF = nan(3, 2, numMeasurements);
-concJoint = nan(3, 2, numMeasurements);
+fprintf('%d out of %d measurements require fitting.\n', ...
+    numel(pending), numMeasurements);
 
-fitResults = cell(numMeasurements, 2);
-completed = false(numMeasurements, 1);
+%% Prepare signals serially
 
-%% Split-half experiment
+signalsOFF = cell(numel(pending), 2);
+signalsON = cell(numel(pending), 2);
 
-for m = 1:numMeasurements
+for k = 1:numel(pending)
 
+    m = pending(k);
     measurementIdx = measurementIndices(m);
-
-    fprintf('\n===== MEASUREMENT %d / %d =====\n', ...
-        m, numMeasurements);
 
     % Define split-half groups
     numSets = size(dataset.metabProc(measurementIdx).data, 6);
@@ -64,13 +92,9 @@ for m = 1:numMeasurements
         halfSize+1:numSets
         };
 
-    %% Fit each half independently
-
+    % Extract both halves
     for h = 1:2
 
-        fprintf('\n===== HALF %d =====\n', h);
-
-        % Extract measurement
         measurement = dataTools.extractMeasurement( ...
             dataset, measurementIdx, ...
             isMegaPRESS = true, ...
@@ -78,23 +102,80 @@ for m = 1:numMeasurements
             createSignals = true, ...
             setIndices = setGroups{h});
 
-        sigOFF = measurement.OFF;
-        sigON = measurement.ON;
+        signalsOFF{k,h} = measurement.OFF;
+        signalsON{k,h} = measurement.ON;
 
-        % Independent fits
+    end
+
+end
+
+%% Start parallel pool
+
+if ~isempty(pending)
+
+    pool = gcp('nocreate');
+
+    if isempty(pool)
+        pool = parpool("Processes", numWorkers);
+    end
+
+    fprintf('Parallel workers available: %d\n', ...
+        pool.NumWorkers);
+
+end
+
+%% Parallel split-half experiment
+
+batchTimer = tic;
+
+parfor (k = 1:numel(pending), numWorkers)
+
+    m = pending(k);
+    measurementIdx = measurementIndices(m);
+
+    measurementTimer = tic;
+
+    % Local results for this measurement
+    localOFF = nan(3, 2);
+    localJoint = nan(3, 2);
+    localResults = cell(1, 2);
+
+    offHalves = signalsOFF(k,:);
+    onHalves = signalsON(k,:);
+
+    %% Fit both halves
+
+    for h = 1:2
+
+        fprintf('Measurement %d | Half %d\n', ...
+            measurementIdx, h);
+
+        sigOFF = offHalves{h};
+        sigON = onHalves{h};
+
+        % Independent OFF fit
         resultOFF = fittingTools.fitSpectrum( ...
-            sigOFF, basisOFF, ppmRange);
+            sigOFF, basisOFF, ppmRange, ...
+            peakNames = peakNamesOFF, ...
+            peakRanges = peakRangesOFF);
 
+        % Independent ON fit
         resultON = fittingTools.fitSpectrum( ...
-            sigON, basisON, ppmRange);
+            sigON, basisON, ppmRange, ...
+            peakNames = peakNamesON, ...
+            peakRanges = peakRangesON);
+
+        % Confirm automatic initialization was used
+        assert(resultOFF.initialization.mode == "automatic");
+        assert(resultON.initialization.mode == "automatic");
 
         % Joint fit
         resultJoint = fittingTools.fitJointSpectrum( ...
             sigOFF, basisOFF, sigON, basisON, ...
             resultOFF, resultON);
 
-        % Store complete results
-        fitResults{m,h} = struct( ...
+        % Store complete fitting results
+        localResults{h} = struct( ...
             'OFF', resultOFF, ...
             'ON', resultON, ...
             'Joint', resultJoint);
@@ -103,7 +184,8 @@ for m = 1:numMeasurements
 
         names = resultOFF.metaboliteNames(:);
 
-        assert(isequal(names, resultJoint.metaboliteNames(:)));
+        assert(isequal(names, ...
+            resultJoint.metaboliteNames(:)));
 
         idxGlu = find(names == "Glu");
         idxGln = find(names == "Gln");
@@ -113,13 +195,13 @@ for m = 1:numMeasurements
         cOFF = resultOFF.concentrations;
         cJoint = resultJoint.concentrations;
 
-        concOFF(:,h,m) = [
+        localOFF(:,h) = [
             cOFF(idxGlu)
             cOFF(idxGln)
             cOFF(idxGlu) + cOFF(idxGln)
             ];
 
-        concJoint(:,h,m) = [
+        localJoint(:,h) = [
             cJoint(idxGlu)
             cJoint(idxGln)
             cJoint(idxGlu) + cJoint(idxGln)
@@ -127,25 +209,100 @@ for m = 1:numMeasurements
 
     end
 
-    %% Display current measurement results
+    %% Save completed measurement
 
-    disp(table( ...
-        ["Glu"; "Gln"; "Glx"], ...
-        concOFF(:,1,m), concOFF(:,2,m), ...
-        concJoint(:,1,m), concJoint(:,2,m), ...
-        'VariableNames', ...
-        {'Metabolite', ...
-         'OFF_Half1', 'OFF_Half2', ...
-         'Joint_Half1', 'Joint_Half2'}));
+    record = struct();
 
-    %% Save progress
+    record.measurementIdx = measurementIdx;
+    record.concOFF = localOFF;
+    record.concJoint = localJoint;
+    record.fitResults = localResults;
+    record.elapsedSeconds = toc(measurementTimer);
 
-    completed(m) = true;
+    saveMeasurementCheckpoint(checkpointFiles(m), record);
 
-    save(outputFile, ...
-        'concOFF', 'concJoint', 'fitResults', ...
-        'measurementIndices', 'completed');
+    fprintf('Measurement %d completed in %.1f seconds.\n', ...
+        measurementIdx, record.elapsedSeconds);
 
 end
 
+fprintf('\nBatch fitting runtime: %.1f seconds.\n', ...
+    toc(batchTimer));
+
+%% Collect results from checkpoints
+
+concOFF = nan(3, 2, numMeasurements);
+concJoint = nan(3, 2, numMeasurements);
+
+fitResults = cell(numMeasurements, 2);
+completed = false(numMeasurements, 1);
+
+for m = 1:numMeasurements
+
+    if ~isfile(checkpointFiles(m))
+        continue;
+    end
+
+    S = load(checkpointFiles(m), 'record');
+
+    record = S.record;
+
+    assert(record.measurementIdx == measurementIndices(m));
+
+    concOFF(:,:,m) = record.concOFF;
+    concJoint(:,:,m) = record.concJoint;
+
+    fitResults(m,:) = record.fitResults;
+
+    completed(m) = true;
+
+end
+
+%% Save combined results
+
+save(outputFile, ...
+    'concOFF', 'concJoint', 'fitResults', ...
+    'measurementIndices', 'completed');
+
+%% Display residuals
+
+for m = find(completed).'
+
+    for h = 1:2
+
+        R = fitResults{m,h};
+
+        fprintf(['Measurement %d | Half %d | ' ...
+            'OFF: %.2f%% | ON: %.2f%% | Joint: %.2f%%\n'], ...
+            measurementIndices(m), h, ...
+            100 * R.OFF.relativeError, ...
+            100 * R.ON.relativeError, ...
+            100 * R.Joint.relativeError);
+
+    end
+
+end
+
+fprintf('\nCompleted measurements: %d / %d\n', ...
+    nnz(completed), numMeasurements);
+
 disp('Split-half experiment completed.');
+
+%% Local checkpoint-saving function
+
+function saveMeasurementCheckpoint(fileName, record)
+
+    assert(~isfile(fileName), ...
+        'Checkpoint already exists.');
+
+    % Save to a temporary file first
+    tempFile = [tempname(char(fileparts(fileName))), '.mat'];
+
+    save(tempFile, 'record');
+
+    % Rename only after saving succeeds
+    [success, message] = movefile(tempFile, char(fileName));
+
+    assert(success, message);
+
+end

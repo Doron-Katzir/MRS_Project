@@ -4,9 +4,18 @@ arguments
     signal
     basis
     ppmRange
-    options.initialShiftHz (1,1) double {mustBeFinite} = 1.946
-    options.initialPhase (1,1) double {mustBeFinite} = deg2rad(104)
-    options.shiftToleranceHz (1,1) double {mustBePositive} = 3
+
+    % Automatic initialization
+    options.peakNames string = strings(0,1)
+    options.peakRanges (:,2) double = zeros(0,2)
+
+    % Manual initialization
+    options.initialShiftHz (1,1) double = NaN
+    options.initialPhase (1,1) double = NaN
+
+    % Optimization settings
+    options.shiftToleranceHz (1,1) double ...
+        {mustBePositive} = 3
 end
 
 %% Prepare fitting inputs
@@ -24,6 +33,44 @@ mask = ppm >= ppmRange(1) & ...
 
 sFit = signal.spectrum(mask);
 ppmFit = ppm(mask);
+
+%% Estimate initial parameters
+
+useAutomaticInit = ~isempty(options.peakNames) || ...
+    ~isempty(options.peakRanges);
+
+if useAutomaticInit
+
+    assert(~isempty(options.peakNames) && ...
+        ~isempty(options.peakRanges), ...
+        'Both peak names and peak ranges must be provided.');
+
+    assert(isnan(options.initialShiftHz) && ...
+        isnan(options.initialPhase), ...
+        'Do not combine automatic and manual initialization.');
+
+    [shiftInitial, initialPhase, peakTable] = ...
+        fittingTools.estimateInitialParameters( ...
+        signal, basis, ...
+        options.peakNames, ...
+        options.peakRanges);
+
+    initializationMode = "automatic";
+
+else
+
+    assert(isfinite(options.initialShiftHz) && ...
+        isfinite(options.initialPhase), ...
+        'Provide reference peaks or manual initial parameters.');
+
+    shiftInitial = options.initialShiftHz;
+    initialPhase = options.initialPhase;
+
+    peakTable = table();
+
+    initializationMode = "manual";
+
+end
 
 %% Optimization settings
 
@@ -47,7 +94,6 @@ alternateHistory = struct([]);
     gammaLower = 0 * ones(M, 1);
     gammaScale = abs(gammaUpper - gammaLower);
 
-    shiftInitial = options.initialShiftHz;
     shiftTolerance = options.shiftToleranceHz;
     
     delta0 = shiftInitial * ones(M, 1);
@@ -61,8 +107,8 @@ alternateHistory = struct([]);
     globalBroadLower = 0;
     globalBroadScale = abs(globalBroadUpper - globalBroadLower);
 
-    phi0 = atan2(sin(options.initialPhase), ...
-                 cos(options.initialPhase));
+    phi0 = atan2(sin(initialPhase), ...
+                 cos(initialPhase));
     phiUpper = pi;
     phiLower = -pi;
     phiScale = abs(phiUpper - phiLower);
@@ -195,6 +241,11 @@ alternateHistory = struct([]);
     result.ppm = ppmFit;
     result.mask = mask;
     result.history = alternateHistory;
+
+    result.initialization.mode = initializationMode;
+    result.initialization.shiftHz = shiftInitial;
+    result.initialization.phaseRad = phi0;
+    result.initialization.peakTable = peakTable;
     
 end
 

@@ -111,6 +111,43 @@
          simulated.numPts; simulated.TE; ...
          simulated.HzPerPPM; simulated.referencePPM], ...
         'VariableNames', {'Parameter', 'Measured', 'Simulated'}));
+
+    %% Reference peaks
+
+    peakNamesOFF = ["NAA"; "PCr"; "GPC"];
+
+    peakRangesOFF = [
+        1.85, 2.15
+        2.90, 3.12
+        3.12, 3.35
+        ];
+
+    peakNamesON = ["PCr"; "GPC"];
+
+    peakRangesON = [
+        2.90, 3.12
+        3.12, 3.35
+        ];
+
+    % Independent fitting with automatic initialization
+
+    resultOFF = fittingTools.fitSpectrum( ...
+        sigOFF, basisOFF, ppmRange, ...
+        peakNames = peakNamesOFF, ...
+        peakRanges = peakRangesOFF);
+
+    resultON = fittingTools.fitSpectrum( ...
+        sigON, basisON, ppmRange, ...
+        peakNames = peakNamesON, ...
+        peakRanges = peakRangesON);
+
+    % Inspect initialization
+
+    disp(resultOFF.initialization);
+    disp(resultOFF.initialization.peakTable);
+
+    disp(resultON.initialization);
+    disp(resultON.initialization.peakTable);
     
     %% Nonlinear spectral fitting - OFF
     
