@@ -25,11 +25,19 @@ gaussian = exp( ...
 % Modify the original time-domain basis
 modifiedFids = basisFids .* lorentzShift .* gaussian;
 
-% FFT and global phase
-Bfull = exp(1i*phi) * ...
-    fftshift(fft(modifiedFids, [], 1), 1);
+% Determine whether individual basis spectra are required
+needFullBasis = isempty(cFixed) || nargout >= 6;
 
-Bfit = Bfull(mask, :);
+if needFullBasis
+
+    Bfull = exp(1i*phi) * ...
+        fftshift(fft(modifiedFids, [], 1), 1);
+
+    Bfit = Bfull(mask, :);
+
+else
+    Bfit = [];
+end
 
 % Two fixed-shape baseline functions
 K = numel(sFit);
@@ -83,18 +91,36 @@ if isempty(cFixed)
 
     sHat = metaboliteFit + baselineHat;
 else
+
     % Use supplied linear coefficients
     cHat = cFixed(:);
     betaHat = betaFixed(:);
 
-    metaboliteFit = Bfit * cHat;
-    baselineHat = baselineBasis * betaHat;
+    if needFullBasis
 
+        metaboliteFit = Bfit * cHat;
+
+    else
+
+        % Combine individual metabolite FIDs before FFT
+        combinedFID = modifiedFids * cHat;
+
+        % Single FFT and global phase
+        fullMetaboliteFit = exp(1i*phi) * ...
+            fftshift(fft(combinedFID, [], 1), 1);
+
+        metaboliteFit = fullMetaboliteFit(mask);
+
+    end
+
+    baselineHat = baselineBasis * betaHat;
     sHat = metaboliteFit + baselineHat;
+
 end
 
 % Normalized complex residual for lsqnonlin
 difference = sFit - sHat;
 
 r = [real(difference); imag(difference)] / norm(sFit);
+
 end
