@@ -18,10 +18,10 @@ ppmRange = [1.5, 4.2];
 numWorkers = 2;
 
 outputFile = fullfile(workingDir, ...
-    "SplitHalfResults_Parallel_Test.mat");
+    "SplitHalfResults_Serial_Test.mat");
 
 checkpointDir = fullfile(workingDir, ...
-    "SplitHalfCheckpoints_Parallel_Test");
+    "SplitHalfCheckpoints_Serial_Test");
 
 if ~isfolder(checkpointDir)
     mkdir(checkpointDir);
@@ -109,26 +109,19 @@ for k = 1:numel(pending)
 
 end
 
-%% Start parallel pool
+%% Close parallel pool for serial benchmark
 
-if ~isempty(pending)
+pool = gcp('nocreate');
 
-    pool = gcp('nocreate');
-
-    if isempty(pool)
-        pool = parpool("Processes", numWorkers);
-    end
-
-    fprintf('Parallel workers available: %d\n', ...
-        pool.NumWorkers);
-
+if ~isempty(pool)
+    delete(pool);
 end
 
 %% Parallel split-half experiment
 
 batchTimer = tic;
 
-parfor (k = 1:numel(pending), numWorkers)
+for k = 1:numel(pending)
 
     m = pending(k);
     measurementIdx = measurementIndices(m);
