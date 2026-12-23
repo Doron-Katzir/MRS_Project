@@ -74,7 +74,7 @@ end
 
 %% Optimization settings
 
-maxCyclesB = 15;
+maxCyclesB = 10;
 cycleToleranceB = 1e-4;
 
 alternateHistory = struct([]);

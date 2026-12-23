@@ -18,10 +18,10 @@ ppmRange = [1.5, 4.2];
 numWorkers = 2;
 
 outputFile = fullfile(workingDir, ...
-    "SplitHalfResults_Serial_Test.mat");
+    "SplitHalfResults_WarmStart_10Cycles.mat");
 
 checkpointDir = fullfile(workingDir, ...
-    "SplitHalfCheckpoints_Serial_Test");
+    "SplitHalfCheckpoints_WarmStart_10Cycles");
 
 if ~isfolder(checkpointDir)
     mkdir(checkpointDir);
@@ -56,7 +56,7 @@ basisON = basisTools.loadBasis( ...
 
 %% Select measurements
 
-measurementIndices = [33, 42];
+measurementIndices = 1:dataset.numMeasurements;
 numMeasurements = numel(measurementIndices);
 
 %% Check existing checkpoints

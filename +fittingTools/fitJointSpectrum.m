@@ -40,7 +40,7 @@ function result = fitJointSpectrum( ...
     xUB = ub ./ scale;
 
     % Optimization settings
-    maxCycles = 15;
+    maxCycles = 10;
     cycleTolerance = 1e-4;
 
     options = optimoptions("lsqnonlin", ...
