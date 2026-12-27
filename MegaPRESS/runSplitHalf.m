@@ -13,15 +13,19 @@ basisDir = fullfile(workingDir, "Basis_Measured");
 referencePPM = 4.7;
 ppmRange = [1.5, 4.2];
 
-%% Parallel experiment configuration
+%% Experiment configuration
 
-numWorkers = 2;
+numParts = 1;  % 1 = full measurement, 2 = split-half
 
 outputFile = fullfile(workingDir, ...
-    "SplitHalfResults_WarmStart_10Cycles.mat");
+    "FullFitResults_WarmStart_10Cycles.mat");
 
 checkpointDir = fullfile(workingDir, ...
-    "SplitHalfCheckpoints_WarmStart_10Cycles");
+    "FullFitCheckpoints_WarmStart_10Cycles");
+
+if ~isfolder(checkpointDir)
+    mkdir(checkpointDir);
+end
 
 if ~isfolder(checkpointDir)
     mkdir(checkpointDir);
@@ -71,36 +75,32 @@ fprintf('%d out of %d measurements require fitting.\n', ...
 
 %% Prepare signals serially
 
-signalsOFF = cell(numel(pending), 2);
-signalsON = cell(numel(pending), 2);
+signalsOFF = cell(numel(pending), numParts);
+signalsON = cell(numel(pending), numParts);
 
 for k = 1:numel(pending)
 
     m = pending(k);
     measurementIdx = measurementIndices(m);
 
-    % Define split-half groups
     numSets = size(dataset.metabProc(measurementIdx).data, 6);
 
-    assert(numSets >= 2 && mod(numSets, 2) == 0, ...
-        'An even number of sets is required.');
+    assert(numSets >= numParts && ...
+        mod(numSets, numParts) == 0, ...
+        'Acquisition sets cannot be divided equally.');
 
-    halfSize = numSets / 2;
+    setsPerPart = numSets / numParts;
 
-    setGroups = {
-        1:halfSize
-        halfSize+1:numSets
-        };
+    for h = 1:numParts
 
-    % Extract both halves
-    for h = 1:2
+        setIndices = (h-1)*setsPerPart + (1:setsPerPart);
 
         measurement = dataTools.extractMeasurement( ...
             dataset, measurementIdx, ...
             isMegaPRESS = true, ...
             referencePPM = referencePPM, ...
             createSignals = true, ...
-            setIndices = setGroups{h});
+            setIndices = setIndices);
 
         signalsOFF{k,h} = measurement.OFF;
         signalsON{k,h} = measurement.ON;
@@ -129,16 +129,16 @@ for k = 1:numel(pending)
     measurementTimer = tic;
 
     % Local results for this measurement
-    localOFF = nan(3, 2);
-    localJoint = nan(3, 2);
-    localResults = cell(1, 2);
+    localOFF = nan(3, numParts);
+    localJoint = nan(3, numParts);
+    localResults = cell(1, numParts);
 
     offHalves = signalsOFF(k,:);
     onHalves = signalsON(k,:);
 
     %% Fit both halves
 
-    for h = 1:2
+    for h = 1:numParts
 
         fprintf('Measurement %d | Half %d\n', ...
             measurementIdx, h);
@@ -224,10 +224,10 @@ fprintf('\nBatch fitting runtime: %.1f seconds.\n', ...
 
 %% Collect results from checkpoints
 
-concOFF = nan(3, 2, numMeasurements);
-concJoint = nan(3, 2, numMeasurements);
+concOFF = nan(3, numParts, numMeasurements);
+concJoint = nan(3, numParts, numMeasurements);
 
-fitResults = cell(numMeasurements, 2);
+fitResults = cell(numMeasurements, numParts);
 completed = false(numMeasurements, 1);
 
 for m = 1:numMeasurements
@@ -255,13 +255,13 @@ end
 
 save(outputFile, ...
     'concOFF', 'concJoint', 'fitResults', ...
-    'measurementIndices', 'completed');
+    'measurementIndices', 'completed', 'numParts');
 
 %% Display residuals
 
 for m = find(completed).'
 
-    for h = 1:2
+    for h = 1:numParts
 
         R = fitResults{m,h};
 
@@ -280,6 +280,80 @@ fprintf('\nCompleted measurements: %d / %d\n', ...
     nnz(completed), numMeasurements);
 
 disp('Split-half experiment completed.');
+
+%% Split-half reproducibility
+
+S = load(fullfile(workingDir, ...
+    "SplitHalfResults_WarmStart_10Cycles.mat"));
+
+assert(all(S.completed));
+assert(size(S.concOFF, 2) == 2);
+
+metNames = ["Glu"; "Gln"; "Glx"];
+
+rOFF = nan(3,1);
+rJoint = nan(3,1);
+
+for k = 1:3
+
+    xOFF = squeeze(S.concOFF(k,1,:));
+    yOFF = squeeze(S.concOFF(k,2,:));
+
+    xJoint = squeeze(S.concJoint(k,1,:));
+    yJoint = squeeze(S.concJoint(k,2,:));
+
+    R = corrcoef(xOFF, yOFF);
+    rOFF(k) = R(1,2);
+
+    R = corrcoef(xJoint, yJoint);
+    rJoint(k) = R(1,2);
+
+    maxVal = 1.05 * max( ...
+        [xOFF; yOFF; xJoint; yJoint]);
+
+    figure;
+    tiledlayout(1,2);
+
+    % OFF
+    nexttile;
+    scatter(xOFF, yOFF, 'filled');
+    hold on;
+    plot([0 maxVal], [0 maxVal], '--', ...
+        'Color', [0.6 0.6 0.6]);
+
+    axis square;
+    xlim([0 maxVal]);
+    ylim([0 maxVal]);
+    grid on;
+
+    xlabel('First half coefficient');
+    ylabel('Second half coefficient');
+    title(sprintf('%s - OFF | r = %.3f', ...
+        metNames(k), rOFF(k)));
+
+    % Joint
+    nexttile;
+    scatter(xJoint, yJoint, 'filled');
+    hold on;
+    plot([0 maxVal], [0 maxVal], '--', ...
+        'Color', [0.6 0.6 0.6]);
+
+    axis square;
+    xlim([0 maxVal]);
+    ylim([0 maxVal]);
+    grid on;
+
+    xlabel('First half coefficient');
+    ylabel('Second half coefficient');
+    title(sprintf('%s - Joint | r = %.3f', ...
+        metNames(k), rJoint(k)));
+
+end
+
+disp(table(metNames, rOFF, rJoint, ...
+    rJoint-rOFF, ...
+    'VariableNames', ...
+    {'Metabolite','OFF','Joint','Improvement'}));
 
 %% Local checkpoint-saving function
 

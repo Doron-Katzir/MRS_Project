@@ -111,56 +111,16 @@
          simulated.numPts; simulated.TE; ...
          simulated.HzPerPPM; simulated.referencePPM], ...
         'VariableNames', {'Parameter', 'Measured', 'Simulated'}));
-
-    %% Reference peaks
-
-    peakNamesOFF = ["NAA"; "PCr"; "GPC"];
-
-    peakRangesOFF = [
-        1.85, 2.15
-        2.90, 3.12
-        3.12, 3.35
-        ];
-
-    peakNamesON = ["PCr"; "GPC"];
-
-    peakRangesON = [
-        2.90, 3.12
-        3.12, 3.35
-        ];
-
-    % Independent fitting with automatic initialization
-
+    
+    %% Nonlinear spectral fitting - OFF
+    
     resultOFF = fittingTools.fitSpectrum( ...
         sigOFF, basisOFF, ppmRange, ...
         peakNames = peakNamesOFF, ...
         peakRanges = peakRangesOFF);
-
-    resultON = fittingTools.fitSpectrum( ...
-        sigON, basisON, ppmRange, ...
-        peakNames = peakNamesON, ...
-        peakRanges = peakRangesON);
-
-    % Inspect initialization
-
+    
     disp(resultOFF.initialization);
     disp(resultOFF.initialization.peakTable);
-
-    disp(resultON.initialization);
-    disp(resultON.initialization.peakTable);
-    
-    %% Nonlinear spectral fitting - OFF
-    
-    [initialShiftOFF, initialPhaseOFF, peakTableOFF] = ...
-        fittingTools.estimateInitialParameters( ...
-        sigOFF, basisOFF, peakNamesOFF, peakRangesOFF);
-    
-    disp(peakTableOFF);
-    
-    resultOFF = fittingTools.fitSpectrum( ...
-        sigOFF, basisOFF, ppmRange, ...
-        initialShiftHz = initialShiftOFF, ...
-        initialPhase = initialPhaseOFF);
     
     fprintf('Final OFF residual: %.3f%%\n', ...
         100 * resultOFF.relativeError);
@@ -222,20 +182,17 @@
     
     %% Nonlinear spectral fitting - ON
 
-    [initialShiftON, initialPhaseON, peakTableON] = ...
-        fittingTools.estimateInitialParameters( ...
-        sigON, basisON, peakNamesON, peakRangesON);
-    
-    disp(peakTableON);
-    
     resultON = fittingTools.fitSpectrum( ...
         sigON, basisON, ppmRange, ...
-        initialShiftHz = initialShiftON, ...
-        initialPhase = initialPhaseON);
-
+        peakNames = peakNamesON, ...
+        peakRanges = peakRangesON);
+    
+    disp(resultON.initialization);
+    disp(resultON.initialization.peakTable);
+    
     fprintf('Final ON residual: %.3f%%\n', ...
         100 * resultON.relativeError);
-    
+        
     interactiveMRSFit( ...
         basisON.getBasisMatrix("time"), ...
         sigON.timeAxis, ...
@@ -499,3 +456,54 @@
     set(gca, 'XDir', 'reverse');
     legend(resultON.metaboliteNames(idx));
     title('Independent post-fit ON');
+
+    %% Full-measurement concentration distributions
+
+    S = load(fullfile(workingDir, ...
+        "FullFitResults_WarmStart_10Cycles.mat"));
+
+    assert(S.numParts == 1);
+    assert(all(S.completed));
+
+    metNames = ["Glu", "Gln", "Glx"];
+    numBins = 20;
+    
+    figure;
+    tiledlayout(1,3);
+    
+    for k = 1:3
+    
+        ax = nexttile;
+    
+        xOFF = squeeze(S.concOFF(k,1,:));
+        xJoint = squeeze(S.concJoint(k,1,:));
+    
+        combined = [xOFF; xJoint];
+    
+        edges = linspace(min(combined), ...
+            max(combined), numBins+1);
+    
+        hOFF = histogram(ax, xOFF, edges, ...
+            'FaceColor', [0.2 0.5 0.8], ...
+            'FaceAlpha', 0.5);
+    
+        hold(ax, 'on');
+    
+        hJoint = histogram(ax, xJoint, edges, ...
+            'FaceColor', [0.9 0.5 0.2], ...
+            'FaceAlpha', 0.5);
+    
+        xlabel(ax, 'Concentration coefficient');
+        ylabel(ax, 'Measurement count');
+        title(ax, metNames(k));
+    
+        legend(ax, [hOFF, hJoint], ...
+            {'OFF', 'Joint'}, ...
+            'Location', 'northeast', ...
+            'Visible', 'on');
+    
+        grid(ax, 'on');
+    
+    end
+    
+    sgtitle('Full-measurement concentration distributions');
