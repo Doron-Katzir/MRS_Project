@@ -467,7 +467,7 @@
 
     metNames = ["Glu", "Gln", "Glx"];
     numBins = 20;
-    
+
     figure;
     tiledlayout(1,3);
     
@@ -507,3 +507,397 @@
     end
     
     sgtitle('Full-measurement concentration distributions');
+
+    %% Split Glu basis functions
+
+    splitPPM = 3.0;
+    transitionWidth = 0.2;
+
+    ppm = gluOFF.ppmAxis(:);
+
+    assert(isequal(ppm, gluON.ppmAxis(:)));
+
+    % Construct smooth complementary windows
+    u = (ppm - (splitPPM - transitionWidth/2)) ...
+        / transitionWidth;
+
+    u = min(max(u, 0), 1);
+
+    wHigh = 0.5 - 0.5*cos(pi*u);
+    wLow = 1 - wHigh;
+
+    % Original complex spectra
+    B = [gluOFF.spectrum(:), gluON.spectrum(:)];
+
+    % Split each spectrum
+    Bhigh = B .* wHigh;
+    Blow = B .* wLow;
+
+    % Validate reconstruction
+    reconstructionError = vecnorm(B - Bhigh - Blow) ...
+        ./ vecnorm(B);
+
+    disp(reconstructionError);
+
+    %% Inspect split Glu spectra
+
+    figure;
+    tiledlayout(2,1);
+
+    labels = ["OFF", "ON"];
+
+    for k = 1:2
+
+        ax = nexttile;
+
+        h1 = plot(ppm, abs(Bhigh(:,k)), ...
+            'LineWidth', 1.5);
+
+        hold on;
+
+        h2 = plot(ppm, abs(Blow(:,k)), ...
+            'LineWidth', 1.5);
+
+        xline(splitPPM, '--');
+
+        set(gca, 'XDir', 'reverse');
+        xlim([1.5, 4.2]);
+
+        legend(ax, [h1, h2], ...
+            {'Glu 3.7', 'Glu 2.5'}, ...
+            'Visible', 'on');
+
+        xlabel('Chemical shift [ppm]');
+        ylabel('Magnitude');
+        title(labels(k));
+        grid on;
+
+    end
+
+    %% Convert split Glu spectra to FIDs
+
+    fidHigh = ifft(ifftshift(Bhigh, 1), [], 1);
+    fidLow = ifft(ifftshift(Blow, 1), [], 1);
+
+    fidOriginal = [gluOFF.fid(:), gluON.fid(:)];
+
+    % Validate time-domain reconstruction
+    fidError = vecnorm(fidOriginal - fidHigh - fidLow) ...
+        ./ vecnorm(fidOriginal);
+
+    disp(fidError);
+
+    %% Inspect split Glu FIDs
+
+    t = gluOFF.timeAxis(:);
+
+    figure;
+    tiledlayout(2,1);
+
+    for k = 1:2
+
+        nexttile;
+
+        plot(t, abs(fidOriginal(:,k)), '--');
+        hold on;
+        plot(t, abs(fidHigh(:,k)));
+        plot(t, abs(fidLow(:,k)));
+
+        xlabel('Time [s]');
+        ylabel('Magnitude');
+
+        legend('Original Glu', 'Glu 3.7', 'Glu 2.5', ...
+            'Visible', 'on');
+
+        title(labels(k));
+        grid on;
+
+    end
+
+
+    %% Validate standalone linear fitting
+
+    results = {resultOFF, resultON};
+    bases = {basisOFF, basisON};
+    signals = {sigOFF, sigON};
+    labels = ["OFF", "ON"];
+
+    postFitBases = cell(1,2);
+
+    for k = 1:2
+
+        R = results{k};
+        basis = bases{k};
+        signal = signals{k};
+
+        % Extract post-fit basis functions
+        [~,~,~,~,~,Bpost] = ...
+            fittingTools.profiledResidual( ...
+            R.theta, ...
+            basis.getBasisMatrix("time"), ...
+            signal.timeAxis, ...
+            R.mask, R.measured, ...
+            R.concentrations, R.beta);
+
+        postFitBases{k} = Bpost;
+
+        % Repeat linear fitting
+        [cHat, betaHat, sHat] = ...
+            fitFixedBasis(Bpost, R.measured);
+
+        % Compare with original results
+        concentrationError = ...
+            norm(cHat-R.concentrations(:)) ...
+            / norm(R.concentrations);
+
+        spectrumError = ...
+            norm(sHat-R.fitted(:)) ...
+            / norm(R.fitted);
+
+        newResidual = norm(R.measured(:)-sHat) ...
+            / norm(R.measured);
+
+        fprintf('\n%s\n', labels(k));
+
+        fprintf('Concentration discrepancy: %.3e\n', ...
+            concentrationError);
+
+        fprintf('Spectrum discrepancy: %.3e\n', ...
+            spectrumError);
+
+        fprintf('Original residual: %.4f%%\n', ...
+            100*R.relativeError);
+
+        fprintf('Standalone residual: %.4f%%\n', ...
+            100*newResidual);
+
+    end
+
+    %% Split Glu - conditional fitting
+
+    splitPPM = 3.0;
+    transitionWidth = 0.2;
+
+    splitResults = cell(1,2);
+    gluCoefficients = nan(3,2);
+
+    for k = 1:2
+
+        R = results{k};
+        Bpost = postFitBases{k};
+
+        names = R.metaboliteNames(:);
+        idx = find(names == "Glu");
+
+        % Construct complementary windows
+        ppm = R.ppm(:);
+
+        u = (ppm - (splitPPM-transitionWidth/2)) ...
+            / transitionWidth;
+
+        u = min(max(u,0),1);
+        wHigh = 0.5 - 0.5*cos(pi*u);
+
+        % Split Glu
+        bLow = Bpost(:,idx) .* (1-wHigh);
+        bHigh = Bpost(:,idx) .* wHigh;
+
+        % Replace Glu with two basis columns
+        Bsplit = [Bpost(:,1:idx-1), ...
+            bLow, bHigh, ...
+            Bpost(:,idx+1:end)];
+
+        splitNames = [names(1:idx-1);
+            "Glu_2.5";
+            "Glu_3.7";
+            names(idx+1:end)];
+
+        % Estimate concentrations and baseline
+        [cHat, betaHat, sHat] = ...
+            fitFixedBasis(Bsplit, R.measured);
+
+        relativeError = norm(R.measured(:)-sHat) ...
+            / norm(R.measured);
+
+        % Store experimental results
+        splitResults{k} = struct( ...
+            'metaboliteNames', splitNames, ...
+            'concentrations', cHat, ...
+            'beta', betaHat, ...
+            'fitted', sHat, ...
+            'relativeError', relativeError);
+
+        gluCoefficients(:,k) = [
+            R.concentrations(idx)
+            cHat(idx)
+            cHat(idx+1)
+            ];
+
+        fprintf('\n%s\n', labels(k));
+        fprintf('Original residual: %.4f%%\n', ...
+            100*R.relativeError);
+        fprintf('Split residual: %.4f%%\n', ...
+            100*relativeError);
+
+    end
+
+    %% Compare Glu coefficients
+
+    ratio = gluCoefficients(:,2) ./ gluCoefficients(:,1);
+    ratio(gluCoefficients(:,1) == 0) = NaN;
+
+    disp(table( ...
+        ["Original Glu"; "Glu 2.5"; "Glu 3.7"], ...
+        gluCoefficients(:,1), ...
+        gluCoefficients(:,2), ...
+        ratio, ...
+        'VariableNames', ...
+        {'Component','OFF','ON','ON_OFF_Ratio'}));
+
+    %% Plot split Glu concentration results
+
+    componentNames = ["Original Glu", "Glu 2.5", "Glu 3.7"];
+
+    figure;
+    tiledlayout(1,2);
+
+    % Concentration coefficients
+    ax = nexttile;
+
+    h = bar(gluCoefficients * 1e6, 'grouped');
+
+    xticks(1:3);
+    xticklabels(componentNames);
+
+    ylabel('Coefficient (10^{-6})');
+    title('Glu concentration estimates');
+
+    legend(ax, h, {'OFF','ON'}, ...
+        'Location','best', 'Visible','on');
+
+    grid on;
+
+    % ON/OFF ratios
+    nexttile;
+
+    ratio = gluCoefficients(:,2) ./ gluCoefficients(:,1);
+    ratio(gluCoefficients(:,1) == 0) = NaN;
+
+    bar(ratio);
+    hold on;
+
+    yline(1, '--', 'Equal estimates');
+
+    xticks(1:3);
+    xticklabels(componentNames);
+
+    ylabel('ON/OFF coefficient ratio');
+    title('Regional Glu discrepancy');
+
+    grid on;
+
+    %% Compare original and split Glu contributions
+
+    figure;
+    tiledlayout(2,1);
+
+    for k = 1:2
+
+        R = results{k};
+        Bpost = postFitBases{k};
+        RS = splitResults{k};
+
+        idx = find(R.metaboliteNames == "Glu");
+
+        ppm = R.ppm(:);
+
+        % Complementary splitting windows
+        u = (ppm - (splitPPM-transitionWidth/2)) ...
+            / transitionWidth;
+
+        u = min(max(u,0),1);
+        wHigh = 0.5 - 0.5*cos(pi*u);
+
+        % Original Glu contribution
+        bGlu = Bpost(:,idx);
+
+        originalGlu = bGlu * R.concentrations(idx);
+
+        % Split Glu contribution
+        splitGlu = ...
+            bGlu .* (1-wHigh) * RS.concentrations(idx) + ...
+            bGlu .* wHigh * RS.concentrations(idx+1);
+
+        ax = nexttile;
+
+        h1 = plot(ppm, abs(originalGlu), ...
+            'LineWidth', 1.5);
+
+        hold on;
+
+        h2 = plot(ppm, abs(splitGlu), ...
+            'LineWidth', 1.5);
+
+        set(gca, 'XDir', 'reverse');
+        xlim([1.5, 4.2]);
+
+        xlabel('Chemical shift [ppm]');
+        ylabel('Magnitude');
+
+        title(labels(k) + " - Fitted Glu contribution");
+
+        legend(ax, [h1,h2], ...
+            {'Shared coefficient','Split coefficients'}, ...
+            'Visible','on');
+
+        grid on;
+
+    end
+
+    %% Local functions
+    
+    function [cHat, betaHat, sHat] = fitFixedBasis(B, s)
+
+    s = s(:);
+    K = numel(s);
+
+    % Construct complex linear baseline
+    p = linspace(-1, 1, K).';
+
+    Dcomplex = [ones(K,1), p, ...
+        1i*ones(K,1), 1i*p];
+
+    % Normalize basis columns
+    scales = vecnorm(B, 2, 1);
+
+    active = scales > 0;
+    scales(~active) = 1;
+
+    Bnorm = B ./ scales;
+
+    % Convert complex problem to real problem
+    A = [real(Bnorm); imag(Bnorm)];
+    y = [real(s); imag(s)];
+
+    D = [real(Dcomplex); imag(Dcomplex)];
+
+    % Project out baseline
+    Aprojected = A - D*(D\A);
+    yprojected = y - D*(D\y);
+
+    % Estimate nonnegative coefficients
+    aHat = zeros(size(B,2),1);
+
+    aHat(active) = lsqnonneg( ...
+        Aprojected(:,active), yprojected);
+
+    % Estimate baseline coefficients
+    betaHat = D \ (y - A*aHat);
+
+    % Restore original coefficient scaling
+    cHat = aHat ./ scales(:);
+
+    % Reconstruct spectrum
+    sHat = B*cHat + Dcomplex*betaHat;
+
+    end
