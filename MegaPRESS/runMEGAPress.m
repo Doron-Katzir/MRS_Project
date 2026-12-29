@@ -854,6 +854,174 @@
 
     end
 
+    %% Split Glu across all full measurements
+
+    S = load(fullfile(workingDir, ...
+        "FullFitResults_WarmStart_10Cycles.mat"));
+    
+    assert(S.numParts == 1);
+    assert(all(S.completed));
+    
+    N = numel(S.measurementIndices);
+    
+    bases = {basisOFF, basisON};
+    
+    splitPPM = 3.0;
+    transitionWidth = 0.2;
+    
+    % Dimensions: Glu component x OFF/ON x measurement
+    allGluCoefficients = nan(3,2,N);
+    
+    allOriginalResidual = nan(N,2);
+    allSplitResidual = nan(N,2);
+    
+    for m = 1:N
+    
+        Rfull = S.fitResults{m,1};
+        results = {Rfull.OFF, Rfull.ON};
+    
+        for k = 1:2
+    
+            R = results{k};
+            basis = bases{k};
+    
+            % Retrieve the post-fit basis
+            [~,~,~,~,~,Bpost] = ...
+                fittingTools.profiledResidual( ...
+                R.theta, ...
+                basis.getBasisMatrix("time"), ...
+                basis.timeAxis, ...
+                R.mask, R.measured, ...
+                R.concentrations, R.beta);
+    
+            % Validate reproduction of the original fit
+            [~,~,sRef] = ...
+                fitFixedBasis(Bpost, R.measured);
+    
+            reconstructionError = ...
+                norm(sRef-R.fitted(:)) ...
+                / norm(R.fitted);
+    
+            assert(reconstructionError < 1e-8, ...
+                'Original fit reconstruction failed.');
+    
+            % Locate Glu
+            idx = find(R.metaboliteNames == "Glu");
+    
+            assert(isscalar(idx));
+    
+            % Complementary windows
+            ppm = R.ppm(:);
+    
+            u = (ppm - (splitPPM-transitionWidth/2)) ...
+                / transitionWidth;
+    
+            u = min(max(u,0),1);
+            wHigh = 0.5 - 0.5*cos(pi*u);
+    
+            % Split post-fit Glu
+            bLow = Bpost(:,idx) .* (1-wHigh);
+            bHigh = Bpost(:,idx) .* wHigh;
+    
+            Bsplit = [Bpost(:,1:idx-1), ...
+                      bLow, bHigh, ...
+                      Bpost(:,idx+1:end)];
+    
+            % Linear fitting
+            [cHat,~,sHat] = ...
+                fitFixedBasis(Bsplit,R.measured);
+    
+            % Store coefficients
+            allGluCoefficients(:,k,m) = [
+                R.concentrations(idx)
+                cHat(idx)
+                cHat(idx+1)
+                ];
+    
+            % Store residuals
+            allOriginalResidual(m,k) = R.relativeError;
+    
+            allSplitResidual(m,k) = ...
+                norm(R.measured(:)-sHat) ...
+                / norm(R.measured);
+    
+        end
+    
+        fprintf('Measurement %d completed.\n', ...
+            S.measurementIndices(m));
+    
+    end
+    
+    % Calculate ON/OFF ratios
+    allOFF = squeeze(allGluCoefficients(:,1,:));
+    allON = squeeze(allGluCoefficients(:,2,:));
+    
+    allRatios = allON ./ allOFF;
+    allRatios(allOFF == 0) = NaN;
+    
+    disp('Split Glu experiment completed.');
+
+    disp(table( ...
+        ["Original Glu"; "Glu 2.5"; "Glu 3.7"], ...
+        mean(allRatios,2,'omitnan'), ...
+        median(allRatios,2,'omitnan'), ...
+        'VariableNames', ...
+        {'Component','Mean_Ratio','Median_Ratio'}));
+
+
+    %% Population-level split Glu results
+
+    figure;
+    tiledlayout(1,2);
+
+    % Distribution of ON/OFF ratios
+    nexttile;
+
+    groups = repmat((1:3).', N, 1);
+    values = allRatios(:);
+
+    valid = isfinite(values);
+
+    boxchart(groups(valid), values(valid));
+    hold on;
+
+    yline(1, '--', 'Equal estimates');
+
+    xticks(1:3);
+    xticklabels({'Original Glu','Glu 2.5','Glu 3.7'});
+
+    ylabel('ON/OFF coefficient ratio');
+    title('Distribution across measurements');
+    grid on;
+
+    % Paired comparison between the two components
+    nexttile;
+
+    valid = all(isfinite(allRatios(2:3,:)),1);
+
+    x = allRatios(2,valid);
+    y = allRatios(3,valid);
+
+    scatter(x,y,'filled');
+    hold on;
+
+    lim = 1.05 * max([x,y,1]);
+
+    plot([0 lim],[0 lim],'--', ...
+        'Color',[0.6 0.6 0.6]);
+
+    xlim([0 lim]);
+    ylim([0 lim]);
+    axis square;
+
+    xlabel('Glu 2.5 ON/OFF ratio');
+    ylabel('Glu 3.7 ON/OFF ratio');
+    title('Paired regional comparison');
+    grid on;
+
+    fprintf('Higher ratio at 3.7 ppm: %d / %d measurements\n', ...
+        nnz(y>x), numel(x));
+    
     %% Local functions
     
     function [cHat, betaHat, sHat] = fitFixedBasis(B, s)
