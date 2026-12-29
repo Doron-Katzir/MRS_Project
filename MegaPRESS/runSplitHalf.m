@@ -4,49 +4,47 @@ clc;
 
 %% Configuration
 
-workingDir = "C:\Users\User\Documents\Thesis_Lab\MRS_Project\" + ...
-    "MegaPRESS";
+cfg = megaPRESSConfig();
 
-filePath = fullfile(workingDir, "Data\MPDataExportCoils.mat");
-basisDir = fullfile(workingDir, "Basis_Measured");
+workingDir = cfg.workingDir;
+filePath = cfg.filePath;
+basisDir = cfg.basisDir;
 
-referencePPM = 4.7;
-ppmRange = [1.5, 4.2];
+referencePPM = cfg.referencePPM;
+ppmRange = cfg.ppmRange;
+
+peakNamesOFF = cfg.peakNamesOFF;
+peakRangesOFF = cfg.peakRangesOFF;
+
+peakNamesON = cfg.peakNamesON;
+peakRangesON = cfg.peakRangesON;
 
 %% Experiment configuration
 
 numParts = 1;  % 1 = full measurement, 2 = split-half
 
+switch numParts
+
+    case 1
+        experimentName = "FullFit";
+
+    case 2
+        experimentName = "SplitHalf";
+
+    otherwise
+        error('Unsupported number of parts.');
+
+end
+
 outputFile = fullfile(workingDir, ...
-    "FullFitResults_WarmStart_10Cycles.mat");
+    experimentName + "Results_WarmStart_10Cycles.mat");
 
 checkpointDir = fullfile(workingDir, ...
-    "FullFitCheckpoints_WarmStart_10Cycles");
+    experimentName + "Checkpoints_WarmStart_10Cycles");
 
 if ~isfolder(checkpointDir)
     mkdir(checkpointDir);
 end
-
-if ~isfolder(checkpointDir)
-    mkdir(checkpointDir);
-end
-
-%% Reference peaks for automatic initialization
-
-peakNamesOFF = ["NAA"; "PCr"; "GPC"];
-
-peakRangesOFF = [
-    1.85, 2.15
-    2.90, 3.12
-    3.12, 3.35
-    ];
-
-peakNamesON = ["PCr"; "GPC"];
-
-peakRangesON = [
-    2.90, 3.12
-    3.12, 3.35
-    ];
 
 %% Load dataset and basis functions
 
