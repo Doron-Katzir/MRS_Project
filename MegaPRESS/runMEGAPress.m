@@ -509,6 +509,12 @@
     sgtitle('Full-measurement concentration distributions');
 
     %% Split Glu basis functions
+    
+    idxOFF = find(basisOFF.metNames == "Glu");
+    idxON = find(basisON.metNames == "Glu");
+
+    gluOFF = basisOFF.signals(idxOFF);
+    gluON = basisON.signals(idxON);
 
     splitPPM = 3.0;
     transitionWidth = 0.2;
